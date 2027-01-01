@@ -133,7 +133,9 @@ slozka = f'/sdcard/Android/data/{BALIK}/files'
 if 'pak0.pak' not in sh(f'ls {slozka}/baseq2'):
     konec('hra se nezkopírovala')
 with open('/tmp/autoexec.cfg', 'w') as f:
-    f.write('alias d1 "map test"\nbind v viewpos\n')
+    f.write('alias d1 "map test"\nbind v viewpos\n'
+            'bind 1 "r_lightmap 1"\nbind 2 "r_lightmap 0; r_fullbright 1"\nbind 3 "r_fullbright 0; r_cull 0"\n'
+            'bind 4 "r_cull 1; r_clear 1"\nbind 5 "r_clear 0; gl3_usefbo 0"\nbind 6 "r_drawworld 0"\nbind 7 "r_drawworld 1; r_novis 1"\nbind 8 "vid_restart"\n')
 adb('push', '/tmp/autoexec.cfg', f'{slozka}/baseq2/autoexec.cfg')
 tukni('HRÁT')
 cekej('Zkusebni mistnost', 60)
@@ -143,6 +145,13 @@ w, h = a.size
 if w < h:
     konec('hra není na šířku')
 
+for i in range(1, 9):
+    sh(f'input keyevent KEYCODE_{i}')
+    time.sleep(3)
+    snimek(f'4-diag{i}')
+print('\n'.join(r for r in adb('logcat', '-d', '-s', 'quake2').splitlines() if 'pic:' not in r and 'ownload' not in r and 'have this' not in r))
+nahled()
+sys.exit('diagnostika')
 # 3. ovládání
 p0 = poloha()
 sh(f'input swipe {w * 6 // 10} {h // 2} {w * 4 // 10 + w // 20} {h // 2} 500')
