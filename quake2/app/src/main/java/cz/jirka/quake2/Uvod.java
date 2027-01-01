@@ -44,6 +44,11 @@ public final class Uvod extends Activity {
     @Override
     protected void onCreate(Bundle stav) {
         super.onCreate(stav);
+        if (!isTaskRoot() && Intent.ACTION_MAIN.equals(getIntent().getAction())) {
+            // ikona by otevřela druhý úvod nad rozehranou hrou: zavřít ho a vrátit se k ní
+            finish();
+            return;
+        }
         volby = new Volby(this);
         setContentView(obsah());
         obnov();
@@ -57,7 +62,7 @@ public final class Uvod extends Activity {
 
     @Override
     protected void onPause() {
-        volby.uloz();
+        if (volby != null) volby.uloz();
         super.onPause();
     }
 

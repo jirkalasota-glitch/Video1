@@ -177,6 +177,9 @@ time.sleep(3)
 if not pid or sh(f'pidof {BALIK}:hra').strip() != pid:
     konec('hra na pozadí spadla')
 d = snimek('7-navrat')
-print(sh(f'dumpsys activity activities | grep -E "topResumed|ResumedActivity"'))
+navrchu = sh('dumpsys activity activities | grep -E "topResumed|ResumedActivity"')
+print(navrchu)
+if '.Hra' not in navrchu:
+    konec('po návratu není vidět rozehraná hra')
 nahled()
 print('HOTOVO')
