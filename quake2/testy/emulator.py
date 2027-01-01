@@ -77,7 +77,7 @@ def poloha():
     sh('input keyevent KEYCODE_V')
     for _ in range(10):
         time.sleep(0.5)
-        m = re.findall(r'\((-?\d+) (-?\d+) (-?\d+)\) : (-?\d+)', adb('logcat', '-d', '-s', 'quake2'))
+        m = re.findall(r'position: (-?\d+) (-?\d+) (-?\d+), angles: -?\d+ (-?\d+)', adb('logcat', '-d', '-s', 'quake2'))
         if m:
             print('poloha', m[-1])
             return list(map(int, m[-1]))
