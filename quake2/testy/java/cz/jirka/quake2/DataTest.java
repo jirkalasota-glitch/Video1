@@ -111,6 +111,18 @@ public final class DataTest {
         List<Zdroj.Soubor> zaplata = Arrays.asList(new Zdroj.Soubor("baseq2/pak1.pak", 5, null),
                 new Zdroj.Soubor("baseq2/pak2.pak", 5, null), new Zdroj.Soubor("baseq2/maps.lst", 5, null));
         over(Data.vyber(zaplata, false).isEmpty() && Data.vyber(zaplata, true).size() == 3, "záplata jen k načtené hře");
+        List<Zdroj.Soubor> enhanced = Arrays.asList(new Zdroj.Soubor("Quake 2/rerelease/baseq2/pak0.pak", 900, null),
+                new Zdroj.Soubor("Quake 2/rerelease/baseq2/music/track02.ogg", 7, null),
+                new Zdroj.Soubor("Quake 2/baseq2/pak0.pak", 100, null));
+        Map<String, Zdroj.Soubor> e = Data.vyber(enhanced, false);
+        over(e.size() == 2 && e.get("pak0.pak").velikost == 100 && e.containsKey("music/track02.ogg"),
+                "Enhanced: původní data a hudba z rerelease");
+        try {
+            Data.vyber(enhanced.subList(0, 2), false);
+            over(false, "samotná složka rerelease");
+        } catch (Data.Chyba x) {
+            over(x.getMessage().contains("rerelease"), "samotná složka rerelease");
+        }
         over("plná verze, hudba".equals(Data.popis(c1.toFile())), "popis: " + Data.popis(c1.toFile()));
         System.exit(chyb == 0 ? 0 : 1);
     }

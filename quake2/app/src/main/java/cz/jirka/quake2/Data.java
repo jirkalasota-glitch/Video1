@@ -60,7 +60,7 @@ final class Data {
     static Map<String, Zdroj.Soubor> vyber(List<Zdroj.Soubor> seznam, boolean doplnit) throws Chyba {
         String nejlepsi = null;
         long body = -1;
-        boolean datadisk = false;
+        boolean datadisk = false, enhanced = false;
         for (Zdroj.Soubor s : seznam) {
             String jmeno = s.jmeno().toLowerCase(Locale.ROOT);
             boolean hlavni = jmeno.equals("pak0.pak");
@@ -71,6 +71,11 @@ final class Data {
                 datadisk = true;
                 continue;
             }
+            if (jeEnhanced(s.cesta)) {
+                // data remasteru jsou pro jiný engine, původní hra bývá vedle ve složce baseq2
+                enhanced = true;
+                continue;
+            }
             long b = s.velikost + (hlavni ? 1L << 42 : 0) + (nazev.equals("baseq2") ? 1L << 41 : 0);
             if (b > body) {
                 body = b;
@@ -79,6 +84,10 @@ final class Data {
         }
         Map<String, Zdroj.Soubor> plan = new LinkedHashMap<>();
         if (nejlepsi == null) {
+            if (enhanced) {
+                throw new Chyba("Tohle jsou jen data vylepšené verze (složka rerelease) a ta tahle aplikace neumí. "
+                        + "Vyber celou složku s hrou Quake 2, ve které je vedle rerelease i původní složka baseq2.");
+            }
             if (datadisk) {
                 throw new Chyba("Tohle je jen datadisk. Nejdřív je potřeba základní hra (složka baseq2).");
             }
@@ -104,7 +113,23 @@ final class Data {
                 plan.put("music/" + s.jmeno().toLowerCase(Locale.ROOT), s);
             }
         }
+
+        // Quake II Enhanced: původní data hudbu mít nemusí, vylepšená ji má jako track02.ogg a dál
+        boolean hudba = false;
+        for (String cil : plan.keySet()) hudba |= cil.startsWith("music/");
+        if (!hudba) {
+            for (Zdroj.Soubor s : seznam) {
+                String cesta = s.cesta.toLowerCase(Locale.ROOT);
+                if (jeEnhanced(cesta) && cesta.matches(".*/baseq2/music/track\\d\\d\\.ogg")) {
+                    plan.put("music/" + s.jmeno().toLowerCase(Locale.ROOT), s);
+                }
+            }
+        }
         return plan;
+    }
+
+    private static boolean jeEnhanced(String cesta) {
+        return ("/" + cesta.toLowerCase(Locale.ROOT)).contains("/rerelease/");
     }
 
     private static String posledni(String slozka) {

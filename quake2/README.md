@@ -13,6 +13,9 @@ Přímo složku Download Android vybrat nedovolí. Přesuň hru do vlastní slo�
 **Vybrat soubor** (ISO, BIN, ZIP, PAK, samorozbalovací EXE ukázkové verze a záplaty).
 Instalátor EXE z GOG v telefonu rozbalit nejde: nainstaluj hru na PC a zkopíruj složku `baseq2`.
 
+**Quake II Enhanced (Steam, GOG):** vyber celou složku s hrou. Použijí se původní data ze složky `baseq2`
+a hudba z `rerelease`. Vylepšenou grafiku a nové mise ze složky `rerelease` engine neumí.
+
 ## Ovládání
 
 - Levá část displeje je pohyb, pravá rozhlížení. Při držení střelby jde zároveň mířit.

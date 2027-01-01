@@ -25,8 +25,8 @@ final class Slozka implements Zdroj {
     static Slozka strom(ContentResolver cr, Uri strom) throws IOException {
         Slozka s = new Slozka(cr);
         String id = DocumentsContract.getTreeDocumentId(strom);
-        // "primary:Hry/baseq2" → jméno vybrané složky, podle něj se pozná baseq2
-        String jmeno = id.substring(Math.max(id.lastIndexOf('/'), id.lastIndexOf(':')) + 1);
+        // "primary:Hry/rerelease/baseq2" → celá cesta, podle ní se pozná baseq2 i vylepšená verze
+        String jmeno = id.substring(id.indexOf(':') + 1);
         s.projdi(strom, id, jmeno.isEmpty() ? "" : jmeno + "/", 0);
         return s;
     }
