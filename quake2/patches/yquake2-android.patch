@@ -1,0 +1,554 @@
+diff --git a/src/backends/unix/main.c b/src/backends/unix/main.c
+index 2bbf07d..b204405 100644
+--- a/src/backends/unix/main.c
++++ b/src/backends/unix/main.c
+@@ -36,6 +36,10 @@
+ 
+ #include "../../common/header/common.h"
+ 
++#ifdef __ANDROID__
++#include <SDL3/SDL_main.h> // SDLActivity calls SDL_main()
++#endif
++
+ void registerHandler(void);
+ void setCustomCfgDir(const char* dir);
+ 
+@@ -43,7 +47,9 @@ int
+ main(int argc, char **argv)
+ {
+ 	// register signal handler
++#ifndef __ANDROID__ // the system writes better crash reports
+ 	registerHandler();
++#endif
+ 
+ 	// Setup FPU if necessary
+ 	Sys_SetupFPU();
+diff --git a/src/backends/unix/system.c b/src/backends/unix/system.c
+index 0c7543f..36cbd7f 100644
+--- a/src/backends/unix/system.c
++++ b/src/backends/unix/system.c
+@@ -64,6 +64,13 @@ extern FILE	*logfile;
+ char cfgdir[MAX_OSPATH] = CFGDIRNAME;
+ static qboolean user_cfgdir = false;
+ 
++#ifdef __ANDROID__
++#include <android/log.h>
++
++/* Leaves the app, shows the error (if any) in the launcher. */
++void Android_Exit(const char *error);
++#endif
++
+ /* ================================================================ */
+ 
+ void setCustomCfgDir(const char* dir)
+@@ -96,6 +103,10 @@ Sys_Error(const char *error, ...)
+ 	va_end(argptr);
+ 	fprintf(stderr, "Error: %s\n", string);
+ 
++#ifdef __ANDROID__
++	Android_Exit(string);
++#endif
++
+ 	exit(1);
+ }
+ 
+@@ -121,6 +132,10 @@ Sys_Quit(void)
+ 
+ 	printf("------------------------------------\n");
+ 
++#ifdef __ANDROID__
++	Android_Exit(NULL);
++#endif
++
+ 	exit(0);
+ }
+ 
+@@ -211,6 +226,11 @@ Sys_ConsoleInput(void)
+ void
+ Sys_ConsoleOutput(char *string)
+ {
++#ifdef __ANDROID__
++	__android_log_write(ANDROID_LOG_INFO, "quake2", string);
++	return;
++#endif
++
+ 	if ((string[0] == 0x01) || (string[0] == 0x02))
+ 	{
+ 		if (color_active)
+@@ -439,6 +459,27 @@ Sys_GetGameAPI(void *parms)
+ 
+ 	Com_Printf("Loading library: %s\n", gamename);
+ 
++#ifdef __ANDROID__
++	/* Code can be loaded from the app package only. */
++	game_library = dlopen("libgame.so", RTLD_NOW);
++
++	if (!game_library)
++	{
++		Com_Printf("%s\n", dlerror());
++		return NULL;
++	}
++
++	GetGameAPI = (fnAPI)dlsym(game_library, "GetGameAPI");
++
++	if (!GetGameAPI)
++	{
++		Sys_UnloadGame();
++		return NULL;
++	}
++
++	return GetGameAPI(parms);
++#endif
++
+ 	/* now run through the search paths */
+ 	path = NULL;
+ 
+diff --git a/src/client/input/sdl3.c b/src/client/input/sdl3.c
+index 4ffcd64..6e819fa 100644
+--- a/src/client/input/sdl3.c
++++ b/src/client/input/sdl3.c
+@@ -817,6 +817,11 @@ qboolean IN_NumpadIsOn()
+ 
+ /* ------------------------------------------------------------------ */
+ 
++#ifdef YQ2_TOUCH
++void IN_TouchUpdate(void);
++void IN_TouchMove(usercmd_t *cmd);
++#endif
++
+ /*
+  * Updates the input queue state. Called every
+  * frame by the client and does nearly all the
+@@ -835,6 +840,10 @@ IN_Update(void)
+ 
+ 	static int consoleKeyCode = 0;
+ 
++#ifdef YQ2_TOUCH
++	IN_TouchUpdate();
++#endif
++
+ 	/* Get and process an event */
+ 	while (SDL_PollEvent(&event))
+ 	{
+@@ -1008,6 +1017,27 @@ IN_Update(void)
+ 				break;
+ 			}
+ 
++#ifdef __ANDROID__
++			case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
++			{
++				// split screen, foldables, ...
++				if (event.window.data1 > event.window.data2 &&
++					(event.window.data1 != viddef.width ||
++					 event.window.data2 != viddef.height))
++				{
++					Cbuf_AddText("vid_restart\n");
++				}
++				break;
++			}
++
++			case SDL_EVENT_RENDER_DEVICE_RESET:
++			{
++				// the GL context was lost while in background
++				Cbuf_AddText("vid_restart\n");
++				break;
++			}
++#endif
++
+ 			case SDL_EVENT_WINDOW_MOVED:
+ 			{
+ 				// make sure GLimp_GetRefreshRate() will query from SDL again - the window might
+@@ -1212,6 +1242,10 @@ IN_Update(void)
+ 
+ 	// calling GLimp_GrabInput() each frame is a bit ugly but simple and should work.
+ 	// The called SDL functions return after a cheap check, if there's nothing to do.
++#ifdef __ANDROID__
++	// Without a mouse there's nothing to grab, trying it just spams warnings.
++	if (SDL_HasMouse())
++#endif
+ 	GLimp_GrabInput(want_grab);
+ 
+ 	// We need to save the frame time so other subsystems
+@@ -1829,6 +1863,10 @@ IN_Move(usercmd_t *cmd)
+ 		IN_GamepadMove(cmd);
+ 	}
+ 
++#ifdef YQ2_TOUCH
++	IN_TouchMove(cmd);
++#endif
++
+ 	if (gyro_enabled)
+ 	{
+ #ifdef NO_SDL_GYRO
+diff --git a/src/client/menu/header/qmenu.h b/src/client/menu/header/qmenu.h
+index f46dee0..f81ec40 100644
+--- a/src/client/menu/header/qmenu.h
++++ b/src/client/menu/header/qmenu.h
+@@ -155,6 +155,9 @@ void *Menu_ItemAtCursor(menuframework_s *m);
+ qboolean Menu_SelectItem(menuframework_s *s);
+ void Menu_SetStatusBar(menuframework_s *s, const char *string);
+ qboolean Menu_SlideItem(menuframework_s *s, int dir);
++#ifdef YQ2_TOUCH
++const char *Menu_Touch(menuframework_s *m, int phase, int x, int y, qboolean *activate);
++#endif
+ 
+ void Menu_DrawCharacter(int cx, int cy, int num);
+ void Menu_DrawString(int, int, const char *);
+diff --git a/src/client/menu/menu.c b/src/client/menu/menu.c
+index c29567b..71d24e0 100644
+--- a/src/client/menu/menu.c
++++ b/src/client/menu/menu.c
+@@ -6412,6 +6412,76 @@ M_Keydown(int key)
+ 	}
+ }
+ 
++#ifdef YQ2_TOUCH
++/*
++ * Touch in the menu, x and y are in pixels.
++ * phase: 0 = down, 1 = move, 2 = up
++ */
++void
++M_TouchMenu(int phase, int x, int y)
++{
++	static menuframework_s *touched;
++	menuframework_s *menu = M_GetActiveMenu();
++	const char *sound;
++	qboolean activate = false;
++
++	if (!menu)
++	{
++		return;
++	}
++
++	if (Menu_PopupActive(&m_popup))
++	{
++		if (phase == 2)
++		{
++			Menu_ClosePopup(&m_popup);
++		}
++
++		touched = NULL;
++		return;
++	}
++
++	if (phase == 0)
++	{
++		touched = menu;
++	}
++	else if (touched != menu)
++	{
++		/* the menu has changed under the finger */
++		return;
++	}
++
++	sound = Menu_Touch(menu, phase, x, y, &activate);
++
++	if (activate && menu->key)
++	{
++		sound = menu->key(menu, K_ENTER);
++	}
++
++	if (phase == 2)
++	{
++		touched = NULL;
++	}
++
++	if (sound)
++	{
++		S_StartLocalSound(sound);
++	}
++}
++
++/*
++ * True if the menu cursor is in a text field.
++ */
++qboolean
++M_TouchWantsText(void)
++{
++	menuframework_s *menu = M_GetActiveMenu();
++	menucommon_s *item = menu ? Menu_ItemAtCursor(menu) : NULL;
++
++	return item && item->type == MTYPE_FIELD;
++}
++#endif
++
+ void
+ M_Free(void)
+ {
+diff --git a/src/client/menu/qmenu.c b/src/client/menu/qmenu.c
+index d4398ac..92336b1 100644
+--- a/src/client/menu/qmenu.c
++++ b/src/client/menu/qmenu.c
+@@ -1079,3 +1079,180 @@ SpinControl_Draw(menulist_s *s)
+ 			y, buffer);
+ 	}
+ }
++
++#ifdef YQ2_TOUCH
++/*
++ * Index of the selectable item closest to the given point, -1 if there's none.
++ */
++static int
++Menu_TouchFind(menuframework_s *m, int x, int y)
++{
++	float scale = SCR_GetMenuScale();
++	float best = 12 * scale;
++	int i, found = -1;
++
++	for (i = 0; i < m->nitems; i++)
++	{
++		menucommon_s *item = (menucommon_s *)m->items[i];
++		float center, half, dist;
++
++		if (item->type == MTYPE_SEPARATOR || (item->flags & QMF_INACTIVE))
++		{
++			continue;
++		}
++
++		if (item->type == MTYPE_BITMAP)
++		{
++			int w = 0, h = 0;
++
++			Draw_GetPicSize(&w, &h, item->name);
++			half = Q_max(h, 8) * scale / 2;
++			center = item->y * scale + half;
++		}
++		else
++		{
++			half = 4 * scale;
++			center = (m->y + item->y) * scale + half;
++		}
++
++		dist = fabsf(y - center) - half;
++
++		if (dist < best)
++		{
++			best = dist;
++			found = i;
++		}
++	}
++
++	return found;
++}
++
++static qboolean
++Slider_Touch(menuslider_s *s, int x)
++{
++	float scale = SCR_GetMenuScale();
++	float step = s->slidestep ? s->slidestep : 0.1f;
++	float left = s->generic.parent->x + s->generic.x + RCOLUMN_OFFSET * scale + 12;
++	float frac = (x - left) / ((SLIDER_RANGE * scale - 1) * 8);
++	float value, old;
++
++	if (!s->cvar)
++	{
++		return false;
++	}
++
++	frac = ClampCvar(0.0f, 1.0f, frac);
++	value = frac * (s->maxvalue - s->minvalue);
++	value = ClampCvar(s->minvalue, s->maxvalue,
++			s->minvalue + floorf(value / step + 0.5f) * step);
++
++	old = Cvar_VariableValue(s->cvar);
++
++	if (s->abs && old < 0)
++	{
++		value = -value;
++	}
++
++	if (fabsf(value - old) < step * 0.01f)
++	{
++		return false;
++	}
++
++	Cvar_SetValue(s->cvar, value);
++
++	if (s->generic.callback)
++	{
++		s->generic.callback(s);
++	}
++
++	return true;
++}
++
++/*
++ * The item under the finger gets selected, and activated when the
++ * finger is lifted. Sliders follow the finger. Activation itself is up
++ * to the caller because several menus have their own key handlers.
++ */
++const char *
++Menu_Touch(menuframework_s *m, int phase, int x, int y, qboolean *activate)
++{
++	static qboolean sliding;
++	menucommon_s *item;
++	const char *sound = NULL;
++	int found;
++
++	if (phase == 0)
++	{
++		sliding = false;
++	}
++
++	if (!sliding)
++	{
++		found = Menu_TouchFind(m, x, y);
++
++		if (found < 0)
++		{
++			return NULL;
++		}
++
++		if (found != m->cursor)
++		{
++			Field_ResetCursor(m);
++			m->cursor = found;
++			sound = menu_move_sound;
++		}
++	}
++
++	item = (menucommon_s *)Menu_ItemAtCursor(m);
++
++	if (!item)
++	{
++		return NULL;
++	}
++
++	if (item->type == MTYPE_SLIDER)
++	{
++		if (phase == 0 && x > m->x + item->x)
++		{
++			sliding = true;
++		}
++
++		if (sliding && Slider_Touch((menuslider_s *)item, x))
++		{
++			sound = menu_move_sound;
++		}
++	}
++	else if (phase == 2)
++	{
++		if (item->type == MTYPE_SPINCONTROL)
++		{
++			menulist_s *list = (menulist_s *)item;
++
++			/* next value, from the last one back to the first */
++			if (!SpinControl_DoSlide(list, 1) &&
++				list->itemnames && list->itemnames[0] && list->curvalue != 0)
++			{
++				list->curvalue = 0;
++
++				if (list->generic.callback)
++				{
++					list->generic.callback(list);
++				}
++			}
++
++			sound = menu_move_sound;
++		}
++		else if (item->type != MTYPE_FIELD)
++		{
++			*activate = true;
++		}
++	}
++
++	if (phase == 2)
++	{
++		sliding = false;
++	}
++
++	return sound;
++}
++#endif
+diff --git a/src/client/vid/glimp_sdl3.c b/src/client/vid/glimp_sdl3.c
+index 32f6b33..68625d4 100644
+--- a/src/client/vid/glimp_sdl3.c
++++ b/src/client/vid/glimp_sdl3.c
+@@ -133,7 +133,12 @@ CreateSDLWindow(SDL_WindowFlags flags, int fullscreen, int w, int h)
+ 	 * like kwin. See:
+ 	 *  * https://github.com/libsdl-org/SDL/issues/4039
+ 	 *  * https://github.com/libsdl-org/SDL/issues/3656 */
++#ifdef __ANDROID__
++	/* Opening the notification shade must not kick us out of the game. */
++	SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
++#else
+ 	SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "1");
++#endif
+ 
+ 	SDL_PropertiesID props = SDL_CreateProperties();
+ 	SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "Yamagi Quake II");
+@@ -148,8 +153,10 @@ CreateSDLWindow(SDL_WindowFlags flags, int fullscreen, int w, int h)
+ 
+ 	if (window)
+ 	{
++#ifndef __ANDROID__
+ 		/* enable text input */
+ 		SDL_StartTextInput(window);
++#endif
+ 
+ 		/* save current display as default */
+ 		SDL_DisplayID current = SDL_GetDisplayForWindow(window);
+@@ -738,6 +745,22 @@ GLimp_InitGraphics(int fullscreen, int *pwidth, int *pheight)
+ 	}
+ 
+ 
++#ifdef __ANDROID__
++	/* The surface may be smaller than the display (cutouts, split screen). */
++	{
++		int realw = 0, realh = 0;
++
++		SDL_SyncWindow(window);
++
++		if (SDL_GetWindowSizeInPixels(window, &realw, &realh) &&
++			realw >= 320 && realh >= 240)
++		{
++			*pwidth = realw;
++			*pheight = realh;
++		}
++	}
++#endif
++
+     /* Initialize rendering context. */
+ 	if (!re.InitContext(window))
+ 	{
+@@ -874,6 +897,12 @@ GLimp_GetRefreshRate(void)
+ 		else
+ 		{
+ 			glimp_refreshRate = mode->refresh_rate;
++
++			/* Some drivers don't know it, the game would stand still. */
++			if (glimp_refreshRate < 1.0f)
++			{
++				glimp_refreshRate = 60.0f;
++			}
+ 		}
+ 	}
+ 
+diff --git a/src/client/vid/vid.c b/src/client/vid/vid.c
+index 0281565..b363f97 100644
+--- a/src/client/vid/vid.c
++++ b/src/client/vid/vid.c
+@@ -311,7 +311,12 @@ const char* lib_ext = "so";
+ static void
+ VID_GetRendererLibPath(const char *renderer, char *path, size_t len)
+ {
++#ifdef __ANDROID__
++	/* The linker knows where the libs of the app are. */
++	snprintf(path, len, "libref_%s.%s", renderer, lib_ext);
++#else
+ 	snprintf(path, len, "%sref_%s.%s", Sys_GetBinaryDir(), renderer, lib_ext);
++#endif
+ }
+ 
+ /*
+@@ -320,6 +325,10 @@ VID_GetRendererLibPath(const char *renderer, char *path, size_t len)
+ qboolean
+ VID_HasRenderer(const char *renderer)
+ {
++#ifdef __ANDROID__
++	return strcmp(renderer, "gles3") == 0;
++#endif
++
+ 	char reflib_path[MAX_OSPATH] = {0};
+ 	VID_GetRendererLibPath(renderer, reflib_path, sizeof(reflib_path));
+ 

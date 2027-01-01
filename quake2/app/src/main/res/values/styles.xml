@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Zaklad" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#E8873C</item>
+        <item name="android:windowBackground">@color/pozadi</item>
+    </style>
+    <style name="Hra" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:colorAccent">#E8873C</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+    <color name="pozadi">#1C1814</color>
+</resources>

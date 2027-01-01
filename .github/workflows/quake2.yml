@@ -1,0 +1,64 @@
+name: Quake II pro Android
+
+on:
+  push:
+    paths: ["quake2/**", ".github/workflows/quake2.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: quake2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Zdroje enginu
+        run: ./priprav.sh
+      - name: Testy načítání hry
+        run: |
+          sudo apt-get install -y -q genisoimage >/dev/null
+          pip install -q pillow
+          python3 testy/data.py /tmp/data
+          J=app/src/main/java/cz/jirka/quake2
+          javac -encoding UTF-8 -d /tmp/testy $J/{Zdroj,Iso,Zip,Data}.java testy/java/cz/jirka/quake2/*.java
+          java -cp /tmp/testy cz.jirka.quake2.DataTest /tmp/data
+      - name: Sestavit
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" >/dev/null
+          gradle :app:assembleRelease --stacktrace --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quake2-apk
+          path: quake2/app/build/outputs/apk/release/app-release.apk
+      - name: Povolit KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Hra v emulátoru
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          disable-animations: true
+          working-directory: quake2
+          script: python3 testy/emulator.py /tmp/data snimky
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quake2-snimky
+          path: quake2/snimky
