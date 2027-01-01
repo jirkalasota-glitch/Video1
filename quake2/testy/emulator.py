@@ -3,6 +3,8 @@
 
 Použití: emulator.py slozka_s_daty slozka_na_snimky
 """
+import base64
+import io
 import os
 import re
 import subprocess
@@ -56,8 +58,35 @@ def tukni(vzor, pokusu=12, povinne=True):
     return False
 
 
+def nahled():
+    # snímky i do logu, ať jdou prohlédnout bez stahování
+    jmena = sorted(j for j in os.listdir(SNIMKY) if j.endswith('.png'))
+    plocha = Image.new('RGB', (3 * 800, (len(jmena) + 2) // 3 * 500))
+    for i, j in enumerate(jmena):
+        o = Image.open(os.path.join(SNIMKY, j)).convert('RGB')
+        o.thumbnail((790, 490))
+        plocha.paste(o, (i % 3 * 800, i // 3 * 500))
+    b = io.BytesIO()
+    plocha.save(b, 'JPEG', quality=60)
+    t = base64.b64encode(b.getvalue()).decode()
+    print('\n'.join('NAHLED:' + t[i:i + 400] for i in range(0, len(t), 400)))
+
+
+def poloha():
+    adb('logcat', '-c')
+    sh('input keyevent KEYCODE_V')
+    for _ in range(10):
+        time.sleep(0.5)
+        m = re.findall(r'\((-?\d+) (-?\d+) (-?\d+)\) : (-?\d+)', adb('logcat', '-d', '-s', 'quake2'))
+        if m:
+            print('poloha', m[-1])
+            return list(map(int, m[-1]))
+    konec('hra nevypsala polohu')
+
+
 def konec(proc):
     snimek('chyba')
+    nahled()
     print(adb('logcat', '-d', '-t', '400'))
     sys.exit('CHYBA: ' + proc)
 
@@ -104,7 +133,7 @@ slozka = f'/sdcard/Android/data/{BALIK}/files'
 if 'pak0.pak' not in sh(f'ls {slozka}/baseq2'):
     konec('hra se nezkopírovala')
 with open('/tmp/autoexec.cfg', 'w') as f:
-    f.write('alias d1 "map test"\n')
+    f.write('alias d1 "map test"\nbind v viewpos\n')
 adb('push', '/tmp/autoexec.cfg', f'{slozka}/baseq2/autoexec.cfg')
 tukni('HRÁT')
 cekej('Zkusebni mistnost', 60)
@@ -115,15 +144,18 @@ if w < h:
     konec('hra není na šířku')
 
 # 3. ovládání
+p0 = poloha()
 sh(f'input swipe {w * 6 // 10} {h // 2} {w * 4 // 10 + w // 20} {h // 2} 500')
 time.sleep(1)
 b = snimek('5-rozhlednuti')
-if rozdil(a, b) < 3:
+p1 = poloha()
+if p1[3] == p0[3] or rozdil(a, b) < 3:
     konec('tah vpravo neotáčí pohledem')
 sh(f'input swipe {w // 6} {h * 7 // 10} {w // 6} {h * 4 // 10} 1200')
 time.sleep(1)
 c = snimek('6-chuze')
-if rozdil(b, c) < 2:
+p2 = poloha()
+if abs(p2[0] - p1[0]) + abs(p2[1] - p1[1]) < 50:
     konec('páka nehýbe hráčem')
 
 # 4. pozadí a návrat: musí být otevřené menu a hra živá
@@ -136,4 +168,5 @@ if not pid or sh(f'pidof {BALIK}:hra').strip() != pid:
     konec('hra na pozadí spadla')
 d = snimek('7-navrat')
 print(sh(f'dumpsys activity activities | grep -E "topResumed|ResumedActivity"'))
+nahled()
 print('HOTOVO')

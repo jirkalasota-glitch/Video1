@@ -154,6 +154,8 @@ def main(cil):
         'pics/conchars.pcx': pismena(),
         'pics/colormap.pcx': pcx(256, 320, bytes(min(255, x) for _ in range(320) for x in range(256))),
         'pics/conback.pcx': pcx(320, 240, bytes(2 + (y // 16 & 1) for y in range(240) for _ in range(320))),
+        'pics/i_health.pcx': text('H', 15),
+        'pics/w_blaster.pcx': text('B', 15),
         'pics/ch1.pcx': text('+', 200, vyska=16),
         'textures/zed.wal': wal(b'zed', 9, 6),
         'textures/podlaha.wal': wal(b'podlaha', 75, 70),
